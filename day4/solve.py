@@ -13,18 +13,18 @@ total = 0
 
 # first, 
 codes = [line for line in fileinput.input()]
-# print(codes)
+# # print(codes)
 
 for code in codes:
-    print(">========")
-    print(">code", code)
+    # print(">========")
+    # print(">code", code)
     # first, sanitize each code and strip all trailing ? because they don't matter
     code = code.rstrip().rstrip("?")
-    print(">stripped", code)
+    # print(">stripped", code)
 
     if not code:
         total += 1
-        print(">PASS any code")
+        # print(">PASS any code")
         continue
     
 
@@ -32,7 +32,7 @@ for code in codes:
     max_ins = len(code)
     # theoretical min is the number of unique non-? chars
     min_ins = len(set(code.replace("?", "")))
-    print(">max/min", max_ins, min_ins)
+    # print(">max/min", max_ins, min_ins)
 
     # start from the max and try to compress it
     min_code = list(code)
@@ -40,7 +40,7 @@ for code in codes:
     # from max-1 to min, find the small code that works
     for test_len in range(max_ins-1, min_ins-1, -1):
         shortened = list(code[:test_len])
-        print(">  try test len shortened", test_len, shortened)
+        # print(">  try test len shortened", test_len, shortened)
 
         # for each char in the substring past the test length, try to compress it into the test len
         for i in range(max_ins-1, test_len-1, -1):
@@ -51,23 +51,23 @@ for code in codes:
             src = code[i] 
             dst = shortened[new_idx] 
             
-            print(f">    {i} -> {new_idx} src={src} dst={dst}")
+            # print(f">    {i} -> {new_idx} src={src} dst={dst}")
             
             # If the dest or src is not a wildcard, and they aren't the same char, this test length will not work.
             # This logic can deifnitely be reduced, but it's giving me a headache thinking about it :)
             if src != dst and dst != "?" and src != "?":
-                print(">  FAIL")
+                # print(">  FAIL")
                 break
 
             # if src is not a wildcard, move the src to dst so mark the position
             if src != "?":
                 shortened[new_idx] = src
-            print(">    SHORTENED", shortened)
+            # print(">    SHORTENED", shortened)
             
         else:
             # if the compression loop completed, we found a new minimum length
             min_code = shortened
-            print(">  PASS", min_code, len(min_code))
+            # print(">  PASS", min_code, len(min_code))
 
     print(f"code '{code}' -> '{min_code}' (length {len(min_code)})")
     total += len(min_code)
