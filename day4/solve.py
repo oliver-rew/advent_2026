@@ -69,7 +69,7 @@ for code in codes:
             min_code = shortened
             # print(">  PASS", min_code, len(min_code))
 
-    print(f"code '{code}' -> '{min_code}' (length {len(min_code)})")
+    print(f"code '{code}' -> '{"".join(min_code)}' (length {len(min_code)})")
     total += len(min_code)
 
 print("##### Total:", total)
