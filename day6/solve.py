@@ -37,7 +37,6 @@ print(nodes)
 
 # build the empty grid
 grid = [[math.nan] * size for _ in range(size) ]
-print(grid)
 
 # the problem doesnt define a rotation, so for consistency we will consider the top left
 # to be the smallest corner and next one in the row to be its small neighbor
@@ -52,67 +51,52 @@ grid[0][1] = right_of_top_left
 # tracks which nodes we've already mapped
 mapped = {top_left, right_of_top_left}
 
+# FUTURE: ...while staring at the tiles in my shower, I thought of a mild (~4x) optimization to below.
+# Instead of visiting every grid position, we could start at a corner and visit exactly one quarter of
+# the grid by moving outward from previously visited nodes until we reach the center. Not gonna do that for now...
+
 # map nodes left to right, top to bottom
 for i in range(size):
     for j in range(size):
-        print("===========", i,j)
-        initially_seeded = i == 0 and j < 2
-        first_or_last_row = i == 0 or i == size-1 
+        first_row = i == 0
+        last_row = i == size-1
         first_column = j == 0
-        last_column = j == size-1 #TODO remove
-        
-        # skip the initially seeded nodes
+        last_column = j == size-1
+        middle_row = not (first_row or last_row)
+        middle_column = not (first_column or last_column)
+        initially_seeded = first_row and j < 2
+
+        ## Cadidate Cases (always selecting only unmapped)
+
+        # - first row, first two columns: preseeded
         if initially_seeded:
             continue
 
-        # in first column, candidates come from above
-        if first_column:
-            candidates = [n for n in nodes[grid[i-1][j]] if n not in mapped]
+        # - middle or last row, first column: from above
+        elif (middle_row or last_row) and first_column:
+            next_node = [n for n in nodes[grid[i-1][j]] if n not in mapped]
 
-        # in all other columns, they come from the left
+        # - first/last row, middle columns: from left node with 3 neighbors
+        elif (first_row or last_row) and middle_column:
+            next_node = [n for n in nodes[grid[i][j-1]] if n not in mapped and len(nodes[n]) == 3]
+
+        # - first/last row, last column: from left node with 2 neighbors
+        elif (first_row or last_row) and last_column:
+            next_node = [n for n in nodes[grid[i][j-1]] if n not in mapped and len(nodes[n]) == 2]
+
+        # - middle row, middle and last column, from left, candidate with 2 mapped neighbors (above and left)
+        elif middle_row and (middle_column or last_column):
+            next_node = [n for n in nodes[grid[i][j-1]] if n not in mapped and len(nodes[n].intersection(mapped)) == 2]
         else:
-            candidates = [n for n in nodes[grid[i][j-1]] if n not in mapped]
-        print(candidates)
-
-        # in first or last row (traversing top or bottom) ...
-        if first_or_last_row:
-            # NOTE: first row, first two columns handled by initially_seeded above
-
-            # in first col, we selected non-mapped candidates from the above edge, which there
-            # should only be ones because nodes above and right of above were mapped
-            if first_column:
-                next_node = candidates
-
-            # in the last col, the next is the candidate in the corner AKA just two neighbors
-            elif last_column:
-                next_node = [c for c in candidates if len(nodes[c]) == 2]
-            # in a middle column, the next is the candidate on the edge AKA three neighbors
-            else:
-                next_node = [c for c in candidates if len(nodes[c]) == 3]
-
-        # in middle rows the next node is the...
-        else:
-            # in first col, we selected non-mapped candidates from the above node, which there
-            # should only be one because nodes above and right of above were mapped
-            if first_column:
-                next_node = candidates
-
-            
-            # in all other columns, we selected non-mapped candidates from the left. The left node will 
-            # have both a below and right unmapped neighbor, so to select the one on the right we select
-            # the candidate with two mapped neighbors (above and left) and not just one (above)
-            else:
-                assert len(candidates) == 2 # should only have two, right and below of the left node
-                # select the next_node from the candidates with just two mapped neighbors
-                next_node = [c for c in candidates if len(nodes[c].intersection(mapped)) == 2]
-
+            raise ValueError(f"wat {i} {j}")
+        
         assert len(next_node) == 1, next_node
 
         grid[i][j] = next_node[0]
         mapped.add(next_node[0])
 
-print(len(mapped))
-print(grid)
+# print(len(mapped))
+# print(grid)
 
 print("center", grid[size//2][size//2])
 
