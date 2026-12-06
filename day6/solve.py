@@ -10,6 +10,11 @@ import math
 # dict mapping node num to set of adjacent nodes
 nodes = defaultdict(set)
 
+# separate dict for part two to map node num to coordinates. Could combin
+# with above, but that's ok
+pos_map = {} 
+
+
 # map out the node list
 for line in fileinput.input():
     src, dsts = line.split("-")
@@ -27,13 +32,13 @@ assert size % 2 == 1 # it better be odd if we're finding the center
 corners = [s for s,d in nodes.items() if len(d) == 2]
 edges = [s for s,d in nodes.items() if len(d) == 3]
 fill = [s for s,d in nodes.items() if len(d) == 4]
-
+print("nodes", len(nodes))
 print("size", size)
 assert len(corners) == 4
 assert len(edges) == (size-2) * 4 # corners not included in edges
 assert len(fill) == len(nodes) - len(edges) - len(corners)
 
-print(nodes)
+# print(nodes)
 
 # build the empty grid
 grid = [[math.nan] * size for _ in range(size) ]
@@ -91,15 +96,75 @@ for i in range(size):
             raise ValueError(f"wat {i} {j}")
         
         assert len(next_node) == 1, next_node
+        next_node = next_node[0]
 
-        grid[i][j] = next_node[0]
-        mapped.add(next_node[0])
+        grid[i][j] = next_node
+        pos_map[next_node] = (i,j,)
+        mapped.add(next_node)
 
 # print(len(mapped))
 # print(grid)
 
+def rotate_grid(g):
+    # straight from stack overflow, how retro!
+    return list(zip(*g[::-1]))
+
+def hflip_grid(g):
+    return [row[::-1] for row in g]
+
+def vflip_grid(g):
+    return g[::-1]
+
+# X,Y
+target_1 = (47,30)
+target_2 = (29,59)
+target_3 = (47,30)
+
+# print the grid
+def print_grid():
+    pmap = {}
+    for i, row in enumerate(grid):
+        for j, column in enumerate(row):
+            print(f"{column:4} | ", end="")
+            pmap[column] = (i,j,)
+
+        print()
+    print(1, pmap[1])
+    print(2, pmap[2])
+    print(3, pmap[3])
+    print(2026, pmap[2026])
+
+    y1,x1 = pmap[1]
+    x_off, y_off = target_1[0] - x1, target_1[1] - y1
+
+    for n in pmap.keys():
+        cur = pmap[n]
+        pmap[n] = (cur[0] + y_off, cur[1] + x_off)
+    print("mapped")
+    print(1, pmap[1])
+    print(2, pmap[2])
+    print(3, pmap[3])
+    print(2026, pmap[2026])
+
+
+
+
+            
+
+print("rot 0")
+print_grid()
+print("rot 90")
+grid = rotate_grid(grid)
+print_grid()
+print("rot 180")
+grid = rotate_grid(grid)
+print_grid()
+print("rot 270")
+grid = rotate_grid(grid)
+print_grid()
+print("vert flip")
+grid = vflip_grid(grid)
+print_grid()
+
+
 print("center", grid[size//2][size//2])
-
-
-
-
