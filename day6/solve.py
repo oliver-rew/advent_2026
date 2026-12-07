@@ -10,11 +10,6 @@ import math
 # dict mapping node num to set of adjacent nodes
 nodes = defaultdict(set)
 
-# separate dict for part two to map node num to coordinates. Could combin
-# with above, but that's ok
-pos_map = {} 
-
-
 # map out the node list
 for line in fileinput.input():
     src, dsts = line.split("-")
@@ -32,8 +27,8 @@ assert size % 2 == 1 # it better be odd if we're finding the center
 corners = [s for s,d in nodes.items() if len(d) == 2]
 edges = [s for s,d in nodes.items() if len(d) == 3]
 fill = [s for s,d in nodes.items() if len(d) == 4]
-print("nodes", len(nodes))
-print("size", size)
+# print("nodes", len(nodes))
+# print("size", size)
 assert len(corners) == 4
 assert len(edges) == (size-2) * 4 # corners not included in edges
 assert len(fill) == len(nodes) - len(edges) - len(corners)
@@ -99,72 +94,63 @@ for i in range(size):
         next_node = next_node[0]
 
         grid[i][j] = next_node
-        pos_map[next_node] = (i,j,)
         mapped.add(next_node)
 
-# print(len(mapped))
-# print(grid)
+print("Part 1: center", grid[size//2][size//2])
+
+#### part 2 stuff below
 
 def rotate_grid(g):
     # straight from stack overflow, how retro!
     return list(zip(*g[::-1]))
 
-def hflip_grid(g):
-    return [row[::-1] for row in g]
-
 def vflip_grid(g):
     return g[::-1]
 
-# X,Y
-target_1 = (47,30)
-target_2 = (29,59)
-target_3 = (47,30)
-
-# print the grid
-def print_grid():
+def get_posmap(g):
+    """returns a dict of node num to (x,y,)"""
     pmap = {}
-    for i, row in enumerate(grid):
+    for i, row in enumerate(g):
         for j, column in enumerate(row):
-            print(f"{column:4} | ", end="")
-            pmap[column] = (i,j,)
+            pmap[column] = (j,i,)
 
-        print()
-    print(1, pmap[1])
-    print(2, pmap[2])
-    print(3, pmap[3])
-    print(2026, pmap[2026])
+    return pmap
 
-    y1,x1 = pmap[1]
-    x_off, y_off = target_1[0] - x1, target_1[1] - y1
+def check_grid(g) -> dict | None:
+    # orientation targets X,Y
+    targets = {
+        1: (47,30),
+        2: (29,59),
+        3: (56,35),
+    }
 
+    pmap = get_posmap(g) 
+    
+    # find the coordinate offset for '1' so we can remap everything
+    x1,y1 = pmap[1]
+    x_off, y_off = targets[1][0] - x1, targets[1][1] - y1
+    
+    # remap for target 1
     for n in pmap.keys():
         cur = pmap[n]
-        pmap[n] = (cur[0] + y_off, cur[1] + x_off)
-    print("mapped")
-    print(1, pmap[1])
-    print(2, pmap[2])
-    print(3, pmap[3])
-    print(2026, pmap[2026])
+        pmap[n] = (cur[0] + x_off, cur[1] + y_off, )
 
+    # check all the targets and return None if any dont match
+    for t, coords in targets.items():
+        if coords != pmap[t]:
+            return None
+    # all matched, return the posmap
+    return pmap
 
+# rotate and flip the grid until we find the right orientation. There is likely a more
+# efficient way to do this, but I'm bored and the baby is crying...
+for _ in range(4):
+    if pmap := check_grid(grid):
+        print("Part 2: 2026 ->", pmap[2026])
 
+    flipped = vflip_grid(grid)
+    if pmap := check_grid(flipped):
+        print("Part 2: 2026 ->", pmap[2026])
 
-            
+    grid = rotate_grid(grid)
 
-print("rot 0")
-print_grid()
-print("rot 90")
-grid = rotate_grid(grid)
-print_grid()
-print("rot 180")
-grid = rotate_grid(grid)
-print_grid()
-print("rot 270")
-grid = rotate_grid(grid)
-print_grid()
-print("vert flip")
-grid = vflip_grid(grid)
-print_grid()
-
-
-print("center", grid[size//2][size//2])
