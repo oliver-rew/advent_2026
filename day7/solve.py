@@ -81,7 +81,7 @@ def save_coord(loc):
     assert isinstance(loc, CoordLoc), f"{loc} {type(loc)}"
     if existing := coords.get(loc.seq):
         # print(f"WARN: saving {loc} again" )
-        if loc != existing:
+        if loc.seq != existing.seq and loc.x != existing.x and loc.y != existing.y:
             raise Exception(f"new loc {loc} does not match existing {loc}")
         return
     # print(f"COORD:", loc)
@@ -106,8 +106,8 @@ for line in fileinput.input():
         all_seqs.update([desc.seq, desc.ref])
 
         # invert the offset and add the deescroptor too
-        inverted = OffsetLoc(seq=desc.ref, ref=desc.seq, x_off=desc.x_off*-1, y_off=desc.y_off*-1)
-        loc_map[inverted.seq].append(inverted) 
+        # inverted = OffsetLoc(seq=desc.ref, ref=desc.seq, x_off=desc.x_off*-1, y_off=desc.y_off*-1)
+        # loc_map[inverted.seq].append(inverted) 
 
     elif desc :=  BetweenLoc.parse(line):
         loc_map[desc.seq].append(desc)
@@ -116,18 +116,93 @@ for line in fileinput.input():
     else:
         raise Exception("wat")
 
-
     # print(line.strip(), "->", desc)
 
 # add some synthetic descriptors based on known relationships
 
-# Add inverted offset descriptors  # IN PROGRESS
-for locs in loc_map.values()
-    for loc in locs:
-        if isinstance(loc, OffsetLoc):
-            # invert the offset and add the inverted descriptor
-            inverted = OffsetLoc(seq=loc.ref, ref=loc.seq, x_off=loc.x_off*-1, y_off=loc.y_off*-1)
-            loc_map[inverted.seq].append(inverted) 
+
+def invert_offsets():
+    # Add inverted offset descriptors  
+    inverted_descriptors = []
+    for locs in loc_map.values():
+        for loc in locs:
+            if isinstance(loc, OffsetLoc):
+                # invert the offset to make a new descriptor
+                inverted = OffsetLoc(seq=loc.ref, ref=loc.seq, x_off=loc.x_off*-1, y_off=loc.y_off*-1)
+                inverted_descriptors.append(inverted)
+
+    for desc in inverted_descriptors:
+        loc_map[desc.seq].append(desc)
+
+
+# generate synthetic offset descriptors 
+def remap_betweens():
+
+    new_offsets = []
+    for locs in loc_map.values():
+        for loc in locs:
+            if isinstance(loc, BetweenLoc):
+                s, r1, r2 = loc.seq, loc.ref1, loc.ref2
+                
+                # get all the offsetlocs for seqs/refs from the between loc
+                descs = loc_map.get(s, []) + loc_map.get(r1, []) + loc_map.get(r2, [])
+                descs = [d for d in descs if isinstance(d, OffsetLoc)]
+                
+                # SOMETHINGIS MESSED UP HERE. this log makes no sense:
+                # BETWEEN BetweenLoc(seq='GG', ref1='X', ref2='DFVGMW') [OffsetLoc(seq='GG', ref='PPSS', x_off=119, y_off=227), OffsetLoc(seq='DFVGMW', ref='JBSNB', x_off=-131, y_off=-33)] [OffsetLoc(seq='DFVGMW', ref='GG', x_off=119, y_off=227), OffsetLoc(seq='DFVGMW', ref='PPSS', x_off=238, y_off=454), OffsetLoc(seq='DFVGMW', ref='DFVGMW', x_off=-131, y_off=-33), OffsetLoc(seq='DFVGMW', ref='JBSNB', x_off=-262, y_off=-66)]
+                
+                # Also, we should initially map all sequences/refs to all locs that reference them, then resolve them in find(). This would mean we dont need inverted offset locs
+                #
+                # remap the offsets to new synthetic offsets
+                new_offs = []
+                for d in descs:
+                    # for each offsetloc with two of the three seqs/refs from the between loc,
+                    # create two more offset descriptors based on the relationships defined by
+                    # the between loc
+
+                    # Example: if offset is s to r1, create r2 to s and r2 to r1
+                    if s == d.seq and r1 == d.ref:
+                        new_offs.extend([OffsetLoc(seq=r2, ref=s, x_off=d.x_off, y_off=d.y_off),
+                                    OffsetLoc(seq=r2, ref=r1, x_off=2*d.x_off, y_off=2*d.y_off)])
+
+                    elif r1 == d.seq and s == d.ref:
+                        new_offs.extend([OffsetLoc(seq=s, ref=r2, x_off=d.x_off, y_off=d.y_off),
+                                    OffsetLoc(seq=r1, ref=r2, x_off=2*d.x_off, y_off=2*d.y_off)])
+
+                    elif s == d.seq and r2 == d.ref:
+                        new_offs.extend([OffsetLoc(seq=r1, ref=s, x_off=d.x_off, y_off=d.y_off),
+                                    OffsetLoc(seq=r1, ref=r2, x_off=2*d.x_off, y_off=2*d.y_off)])
+
+                    elif r2 == d.seq and s == d.ref:
+                        new_offs.extend([OffsetLoc(seq=s, ref=r1, x_off=d.x_off, y_off=d.y_off),
+                                    OffsetLoc(seq=r2, ref=r1, x_off=2*d.x_off, y_off=2*d.y_off)])
+                    # r1 -> r2 and r2 -> r1 corner to corner offsets generate slightly different from above 
+                    elif r1 == d.seq and r2 == d.ref:
+                        new_offs.extend([OffsetLoc(seq=r1, ref=s, x_off=d.x_off/2, y_off=d.y_off/2), 
+                                    OffsetLoc(seq=r2, ref=s, x_off=-d.x_off/2, y_off=-d.y_off/2)])
+                    elif r2 == d.seq and r1 == d.ref:
+                        new_offs.extend([OffsetLoc(seq=r2, ref=s, x_off=d.x_off/2, y_off=d.y_off/2), 
+                                    OffsetLoc(seq=r1, ref=s, x_off=-d.x_off/2, y_off=-d.y_off/2)])
+                    else:
+                        print(f"no matching offsets found", d)
+                
+                print("BETWEEN", loc, s, r1, r2, descs, new_offs)
+                new_offsets.extend(new_offs)
+
+    for desc in new_offsets:
+        loc_map[desc.seq].append(desc)
+
+for _ in range(20):
+    # invert offsets first
+    invert_offsets()
+    remap_betweens()
+    # dedup
+    for seq, locs in loc_map.items():
+        loc_map[seq] = list(dict.fromkeys(locs))
+
+
+
+
 
 
 
@@ -167,6 +242,7 @@ def find(loc, max_iters = 0):
                     locs += [l]
                 # only add the locs that aren't already in the queue
                 locs = [i for i in locs if i not in dedup]
+                locs = list(dict.fromkeys(locs)) # one more dedup
                 q.extend(locs)
                 dedup.update(locs)
 
@@ -180,9 +256,6 @@ def find(loc, max_iters = 0):
             if ref1 and ref2:
                 mapped = l.to_coord(ref1, ref2)
                 save_coord(mapped)
-            # SANITY CHECK THAT THERE AREN'T ANY WITH A MAPPED SEQ AND REF1
-            elif sum(1 for x in [seq, ref1, ref2] if x) > 1:
-                raise Exception("WHAT HAPPENED")
 
             # otherwise find the loc descriptors for BOTH the seq and ref and put them in the queue for processing
             elif locs := loc_map.get(l.ref1, []) + loc_map.get(l.ref2, []) + loc_map.get(l.seq, []):
@@ -191,6 +264,7 @@ def find(loc, max_iters = 0):
                     locs += [l]
                 # only add the locs that aren't already in the queue
                 locs = [i for i in locs if i not in dedup]
+                locs = list(dict.fromkeys(locs)) # one more dedup
                 q.extend(locs)
                 dedup.update(locs)
 
@@ -232,14 +306,15 @@ while True:
         locs.sort(key=lambda x:x.seq)
     
         for loc in locs: 
-            print("search", loc)
+            # print("search", loc)
             try:
-                find(loc, max_iters = 200) # tried up to 20k with no improvement
+                find(loc, max_iters = 500) # tried up to 20k with no improvement
             except Exception as e:
-                print(f"FAIL: {u} not found: {e}")
+                pass
+                # print(f"FAIL: {u} not found: {e}")
 
-        # if u in coords:
-        #     print("FOUND:", u)
+        if u in coords:
+            print("FOUND:", locs)
     if len(coords.keys()) == last_coords:
         print(f"No improvement, {len(unmapped)} unknown sequences, done")
         break
@@ -265,26 +340,7 @@ for locs in loc_map.values():
 
 # Part 2: Find the X 
 
-## IDEA: sort found coords by x then y, then walk and find continuous diagonal (+x,+y and +x,-y) lines. Then, find two lines with same center
-exit()
-locs = sorted(coords.values(), key=lambda x: (x.x,x.y))
-min_x, min_y = math.inf, math.inf
-max_x, max_y = 0, 0 # don't appear to be negative coords
-for i, loc in enumerate(locs):
-    if loc.x < min_x:
-        min_x = loc.x
-    if loc.y < min_y:
-        min_y = loc.y
-    if loc.x > max_x:
-        max_x = loc.x
-    if loc.y > max_y:
-        max_y = loc.y
 
-print("min x/y", min_x, min_y)
-print("max x/y", max_x, max_y)
-
-
-
-
-
-
+print(loc_map.get("X"))
+loc = coords["X"]
+print("X:", loc)
