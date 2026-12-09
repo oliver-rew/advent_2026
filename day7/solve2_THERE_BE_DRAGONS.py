@@ -117,7 +117,7 @@ for line in fileinput.input():
         loc_map[desc.ref].append(desc)
 
 
-    elif desc :=  BetweenLoc.parse(line):
+    elif desc := BetweenLoc.parse(line):
         # save between locs by seq and refs
         loc_map[desc.seq].append(desc)
         loc_map[desc.ref1].append(desc)
@@ -126,10 +126,142 @@ for line in fileinput.input():
         raise Exception("wat")
 
 
+def resolve_offset(l: OffsetLoc) -> bool:
+    # check if there are coords for the seq or ref
+    seq, ref = coords.get(l.seq), coords.get(l.ref)
+
+    # if seq and ref mapped, nothing to do
+    if seq and ref:
+        return True
+
+    # if just one mapped, map the other 
+    elif seq:
+        # generate ref coord from seq coord and offset
+        ref_coord = CoordLoc(seq=l.ref, x=seq.x-l.x_off, y=seq.y-l.y_off)
+        save_coord(ref_coord)
+        return True
+    elif ref:
+        # generate seq coord from ref coord and offset
+        seq_coord = CoordLoc(seq=l.seq, x=ref.x+l.x_off, y=ref.y+l.y_off)
+        save_coord(seq_coord)
+        return True
+    else:
+        return False
+
+def resolve_between(l: BetweenLoc) -> bool:
+    seq, ref1, ref2 = coords.get(l.seq), coords.get(l.ref1), coords.get(l.ref2) 
+
+    # find OffsetLocs where both the seq and ref are in this BetweenLoc. This is only used in one
+    # case below, but just do it here for now
+    related_offsets = loc_map.get(l.seq, []) + loc_map.get(l.ref1, []) +  loc_map.get(l.ref2, [])
+    related_offsets = [o for o in related_offsets if isinstance(o, OffsetLoc)]
+    related_offsets = [o for o in related_offsets if len(set([l.seq,l.ref1,l.ref2]).intersection([o.seq,o.ref])) > 1 ]
+
+    # count how many of the seq, ref1, and ref2 are mapped
+    mapped_descs = len([i for i in [seq, ref1, ref2] if i])
+
+    # if all three are mapped, nothing to do
+    if mapped_descs == 3:
+        return True
+
+    # If just two are mapped, we can easily find the third
+    elif mapped_descs == 2:
+        # if seq (center) and ref1 (one side), then the position of ref2 
+        # is the position of seq plus the offset from ref1 to seq.
+        if seq and ref1:
+            x_off,y_off = ref1.to(seq)
+            ref2 = CoordLoc(seq=l.ref2, x=seq.x+x_off, y=seq.y+y_off)
+            save_coord(ref2)
+
+        # if seq (center) and ref2 (one side), then the position of ref1
+        # is the position of seq plus the offset from ref2 to seq.
+        elif seq and ref2:
+            x_off,y_off = ref2.to(seq)
+            ref1 = CoordLoc(seq=l.ref1, x=seq.x+x_off, y=seq.y+y_off)
+            save_coord(ref1)
+        
+        # if ref1 (one side) and ref2 (other size), then the position of seq
+        # is the position of ref1 plus half the offset from ref1 to ref2
+        elif ref1 and ref2:
+            x_off, y_off = ref1.to(ref2)
+            seq = CoordLoc(seq=l.seq, x=ref1.x+(x_off//2), y=ref1.y+(y_off//2))
+            save_coord(seq)
+        else:
+            raise Exception("NOOO")
+        return True
+
+    elif mapped_descs == 1 and related_offsets:
+        # this didn't work in BFS
+        raise Exception("YAYAY")
+    else:
+        return False
+
+# Used to check we don't visit a node we've already visited futher down the stack
+visited = set()
+def find(l, depth = 0):
+    """takes list of location descriptors to search for"""
+    depth += 1
+    p = "|" * depth + " "
+    print(p + "find", l)
+    # mark l as visited
+    visited.add(l)
+    
+    # print("find iter", len(visited), l)
+    next_locs = []
+
+    if isinstance(l, OffsetLoc):
+        if resolve_offset(l):
+            print(p + "RESOVLED FIRST ATTEMPT", l)
+            return
+
+        # if not resolved on first attempt, keep digging
+        # get all the locs that reference the seq and ref
+        next_locs = loc_map.get(l.ref, []) + loc_map.get(l.seq, [])
+        if not next_locs:
+            print(p + "DEADEND", l)
+            return
+
+        for loc in next_locs:
+            # only search in nodes we haven't visited yet
+            if loc not in visited:
+                find(loc, depth)
+
+        if resolve_offset(l):
+            print(p + "RESOVLED SECOND ATTEMPT", l)
+        else:
+            print(p + "FAILED to resolve:", l)
+        return
 
 
+    elif isinstance(l, BetweenLoc):
+        if resolve_between(l):
+            print(p + "RESOVLED FIRST ATTEMPT", l)
+            return
+            
+        # if not resolved on first attempt, get all the locs that reference 
+        # the seq and refs and keep digging
+        next_locs = loc_map.get(l.ref1, []) + loc_map.get(l.ref2, []) + loc_map.get(l.seq, [])
 
-def find(loc, max_iters = 20000):
+        if not next_locs:
+            print(p + "DEADEND", l)
+            return
+
+        for loc in next_locs:
+            # only search in nodes we haven't visited yet
+            if loc not in visited:
+                find(loc, depth)
+
+        if resolve_between(l):
+            print(p + "RESOLVED SECOND ATTEMPT", l)
+        else:
+            print(p + "FAILED to resolve:", l)
+        return
+
+    else:
+        raise Exception(l)
+
+
+def findx(loc, max_iters = 20000):
     """takes list of location descriptors to search for"""
     # print("find", loc)
     q = deque([loc])
@@ -192,13 +324,22 @@ def find(loc, max_iters = 20000):
         elif isinstance(l, BetweenLoc):
             seq, ref1, ref2 = coords.get(l.seq), coords.get(l.ref1), coords.get(l.ref2) 
 
+            # find OffsetLocs where both the seq and ref are in this BetweenLoc. This is only used in one
+            # case below, but just do it here for now
+            related_offsets = loc_map.get(l.seq, []) + loc_map.get(l.ref1, []) +  loc_map.get(l.ref2, [])
+            related_offsets = [o for o in related_offsets if isinstance(o, OffsetLoc)]
+            related_offsets = [o for o in related_offsets if len(set([l.seq,l.ref1,l.ref2]).intersection([o.seq,o.ref])) > 1 ]
+            print("related", l, related_offsets)
+        
+            # count how many of the seq, ref1, and ref2 are mapped
+            mapped_descs = len([i for i in [seq, ref1, ref2] if i])
 
             # if all three are mapped, nothing to do
-            if all([seq, ref1, ref2]):
+            if mapped_descs == 3:
                 continue
 
             # If just two are mapped, we can easily find the third
-            elif len([i for i in [seq, ref1, ref2] if i]) == 2:
+            elif mapped_descs == 2:
                 # if seq (center) and ref1 (one side), then the position of ref2 
                 # is the position of seq plus the offset from ref1 to seq.
                 if seq and ref1:
@@ -221,6 +362,11 @@ def find(loc, max_iters = 20000):
                     save_coord(seq)
                 else:
                     raise Exception("NOOO")
+                continue
+
+            elif mapped_descs == 1 and related_offsets:
+                raise Exception("YAYAY")
+                
 
             # if only one mapped, get the loc descriptors for the unmapped refs/seq and traverse
             # FUTURE: there is one more thing we can try, I just hope we don't need to: if just one
@@ -247,83 +393,33 @@ def find(loc, max_iters = 20000):
             raise Exception(l)
 
 
+# for seq in ["X"]:
+# for seq in ["SHOVEL"]:
+for seq in ["SHOVEL", "X"]:
+    for loc in loc_map.get(seq):
+        for _ in range(5):
+            print("TRY", len(coords))
+            visited = set()
+            find(loc)
+            # sanity check remaining descriptors 
+            for locs in loc_map.values():
+                for loc in locs:
+                    if loc in visited:
+                        # if an offset loc every had a found seq/ref, it should have been mapped to the other
+                        if isinstance(loc, OffsetLoc):
+                            if (loc.seq in coords) != (loc.ref in coords):
+                                print(f"WOAH OFFSET: {loc} {loc.seq in coords} {loc.ref in coords}")
+                        if isinstance(loc, BetweenLoc):
+                            found_refs = set([loc.seq, loc.ref1, loc.ref2]).intersection(set(coords.keys()))
+                            if len(found_refs) == 2:
+                                print(f"WOAH BETWEEN: {loc} {found_refs}")
 
-# TODO should handle already mapped shovel
-if shovel := loc_map.get("SHOVEL"):
-    assert len(shovel) == 1
-    find(shovel[0])
 
-loc = coords["SHOVEL"]
-print("shovel:", loc)
+    found = coords.get(seq) 
+    if found:
+        print("FOUND", found)
 
-x_locs = loc_map.get("X")
-assert x_locs
-for loc in x_locs:
-    find(loc)
-
-loc = coords["X"]
-print("X:", loc)
-
-exit()
-
-if x := loc_map.get("X"):
-    assert len(shovel) == 1
-    find(shovel[0])
-
-loc = coords["SHOVEL"]
-print("shovel:", loc)
-        
-
-# exhaustively search for unmapped keys, continuing if new are found
-last_coords = len(coords.keys())
-while True:
-    # find unmapped sequences that have some descriptors in loc_map
-    unmapped = list(all_seqs - set(coords.keys()))
-    print(f"search for {len(unmapped)} unmapped keys")
-    unmapped.sort()
-
-    for u in unmapped:
-        locs = loc_map.get(u)
-        if not locs:
-            continue
-        locs.sort(key=lambda x:x.seq)
-    
-        for loc in locs: 
-            # print("search", loc)
-            try:
-                find(loc, max_iters = 500) # tried up to 20k with no improvement
-            except Exception as e:
-                pass
-                # print(f"FAIL: {u} not found: {e}")
-
-        if u in coords:
-            print("FOUND:", locs)
-    if len(coords.keys()) == last_coords:
-        print(f"No improvement, {len(unmapped)} unknown sequences, done")
-        break
     else:
-        print(f"found {len(coords.keys())-last_coords} new coordinates")
-
-    last_coords = len(coords.keys())
-
-# sanity check remaining descriptors 
-for locs in loc_map.values():
-    for loc in locs:
-        # if an offset loc every had a found seq/ref, it should have been mapped to the other
-        if isinstance(loc, OffsetLoc):
-            assert (loc.seq in coords) == (loc.ref in coords), f"WOAH OFFSET: {loc} {loc.seq in coords} {loc.ref in coords}"
-        if loc.seq not in coords:
-            print ("NOT FOUND", loc)
-            # if between loc not found, it better not have >1 found ref/seq
-            if isinstance(loc, BetweenLoc):
-                found_refs = set([loc.seq, loc.ref1, loc.ref2]).intersection(set(coords.keys()))
-                assert len(found_refs) < 2,f"WOAH BETWEEN: {loc}"
+        print("NOT FOUND", seq)
 
 
-
-# Part 2: Find the X 
-
-
-print(loc_map.get("X"))
-loc = coords["X"]
-print("X:", loc)
